@@ -41,6 +41,9 @@ const PALETTE = [
   { id: 'black',   name: 'أسود',   hex: '#111111' },
 ];
 
+// Every player needs a unique color, so the palette sets the room limit.
+const MAX_PLAYERS = PALETTE.length;
+
 function genCode() {
   const chars = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
   let c;
@@ -450,7 +453,7 @@ io.on('connection', (socket) => {
     const room = rooms[code];
     if (!room) return cb && cb({ error: 'الغرفة غير موجودة' });
     if (!name) return cb && cb({ error: 'الاسم مطلوب' });
-    if (Object.keys(room.players).length >= 12) return cb && cb({ error: 'الغرفة ممتلئة' });
+    if (Object.keys(room.players).length >= MAX_PLAYERS) return cb && cb({ error: 'الغرفة ممتلئة' });
     // Same-name reconnect: if a player with this name exists and is offline, resume them.
     const existing = Object.values(room.players).find(p => p.name === name);
     if (existing) {

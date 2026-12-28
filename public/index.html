@@ -419,7 +419,7 @@ function renderLobby() {
   s.appendChild(paletteCard);
 
   const pcard = document.createElement('div'); pcard.className = 'card';
-  pcard.innerHTML = `<label>اللاعبون (${state.players.length}/12)</label>`;
+  pcard.innerHTML = `<label>اللاعبون (${state.players.length}/${state.palette.length})</label>`;
   const list = document.createElement('div'); list.className = 'players';
   state.players.forEach(p => {
     const row = document.createElement('div');
