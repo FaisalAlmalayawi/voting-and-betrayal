@@ -277,14 +277,14 @@ function loadSession() {
     return raw ? JSON.parse(raw) : null;
   } catch { return null; }
 }
-function saveSession(code, playerKey) {
-  sessionStorage.setItem('vb_session', JSON.stringify({ code, playerKey }));
+function saveSession(code, sessionKey) {
+  sessionStorage.setItem('vb_session', JSON.stringify({ code, sessionKey }));
 }
 function clearSession() { sessionStorage.removeItem('vb_session'); }
 
 function tryReconnect() {
   const sess = loadSession();
-  if (!sess || !sess.code || !sess.playerKey) return false;
+  if (!sess || !sess.code || !sess.sessionKey) return false;
   socket.emit('reconnectPlayer', sess, (res) => {
     if (res && res.error) { clearSession(); lastErr = ''; state = null; render(); }
   });
@@ -373,7 +373,7 @@ function renderHome() {
     if (!name) { lastErr = 'اكتب اسمك أولاً'; render(); return; }
     socket.emit('createRoom', { name }, (res) => {
       if (res.error) { lastErr = res.error; render(); }
-      else { lastErr = ''; saveSession(res.code, res.playerKey); }
+      else { lastErr = ''; saveSession(res.code, res.sessionKey); }
     });
   };
   document.getElementById('joinBtn').onclick = () => {
@@ -383,7 +383,7 @@ function renderHome() {
     if (code.length !== 4) { lastErr = 'كود الغرفة يجب أن يكون 4 أحرف'; render(); return; }
     socket.emit('joinRoom', { code, name }, (res) => {
       if (res.error) { lastErr = res.error; render(); }
-      else { lastErr = ''; saveSession(res.code, res.playerKey); }
+      else { lastErr = ''; saveSession(res.code, res.sessionKey); }
     });
   };
 }
@@ -955,8 +955,8 @@ socket.on('state', (st) => {
   // Refresh session key in case server-side it changed (shouldn't, but harmless).
   if (state.me && state.code) {
     const sess = loadSession();
-    if (!sess || sess.code !== state.code || sess.playerKey !== state.me.id) {
-      saveSession(state.code, state.me.id);
+    if (!sess || sess.code !== state.code || sess.sessionKey !== state.me.sessionKey) {
+      saveSession(state.code, state.me.sessionKey);
     }
   }
   lastErr = '';
@@ -978,7 +978,7 @@ socket.on('syncGameState', (st) => {
   if (state.phase === 'gameover' && state.lastResults && state.lastResults.leaderboard) {
     state.leaderboard = state.lastResults.leaderboard;
   }
-  if (state.me && state.code) saveSession(state.code, state.me.id);
+  if (state.me && state.code) saveSession(state.code, state.me.sessionKey);
   lastErr = '';
   render();
 });

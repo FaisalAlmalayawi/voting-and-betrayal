@@ -18,9 +18,11 @@ app.get('/ping', (_req, res) => res.send('pong'));
 
 // ===== Game State =====
 /**
- * Players are keyed by a stable `playerKey` (UUID), NOT socket.id, so a player
- * can refresh / reconnect and resume their seat, score, color, and alive state.
- * `room.hostId` is a playerKey. Each player tracks its current `socketId` and
+ * Players are keyed by a stable public `id`, NOT socket.id, so a player can
+ * refresh / reconnect and resume their seat, score, color, and alive state.
+ * Each player also has a secret `sessionKey`, which is sent only to that player
+ * and is required to resume the seat. Never include it in data for other players.
+ * `room.hostId` is a public player id. Each player tracks its current `socketId` and
  * `connected` flag. Disconnected players are kept in the room (offline) until
  * the host kicks them or the game fully ends.
  */
@@ -58,13 +60,22 @@ function genPlayerKey() {
   return crypto.randomBytes(16).toString('hex');
 }
 
+function newPlayer(name, socketId) {
+  return {
+    id: genPlayerKey(),         // public: shared with everyone in the room
+    sessionKey: genPlayerKey(), // secret: sent only to this player
+    name, colorId: null, alive: true, score: 0,
+    socketId, connected: true,
+  };
+}
+
 function makeRoom(hostKey) {
   return {
     code: genCode(),
-    hostId: hostKey, // playerKey of the host
+    hostId: hostKey, // public id of the host
     phase: 'lobby',
-    players: {},     // playerKey -> { id, name, colorId, alive, score, socketId, connected }
-    order: [],       // playerKey order for stable listing / migration priority
+    players: {},     // id -> { id, sessionKey, name, colorId, alive, score, socketId, connected }
+    order: [],       // id order for stable listing / migration priority
     settings: {
       targetScore: 20,
       discussionSec: 60,
@@ -130,7 +141,7 @@ function publicState(room, forKey) {
     settings: room.settings,
     round: room.round,
     timerEnd: room.timerEnd,
-    me: me ? { id: me.id, name: me.name, colorId: me.colorId, alive: me.alive, score: me.score } : null,
+    me: me ? { id: me.id, sessionKey: me.sessionKey, name: me.name, colorId: me.colorId, alive: me.alive, score: me.score } : null,
     lastResults: room.lastResults,
     pendingRetaliationBy: room.pendingRetaliationBy,
     goldCards: showCards ? (room.goldCards || []) : [],
@@ -434,16 +445,13 @@ io.on('connection', (socket) => {
   socket.on('createRoom', ({ name }, cb) => {
     name = (name || '').trim().slice(0, 20);
     if (!name) return cb && cb({ error: 'الاسم مطلوب' });
-    const playerKey = genPlayerKey();
-    const room = makeRoom(playerKey);
+    const player = newPlayer(name, socket.id);
+    const room = makeRoom(player.id);
     rooms[room.code] = room;
-    room.players[playerKey] = {
-      id: playerKey, name, colorId: null, alive: true, score: 0,
-      socketId: socket.id, connected: true,
-    };
-    room.order.push(playerKey);
-    attachSocketToRoom(socket, room, playerKey);
-    cb && cb({ code: room.code, playerKey });
+    room.players[player.id] = player;
+    room.order.push(player.id);
+    attachSocketToRoom(socket, room, player.id);
+    cb && cb({ code: room.code, sessionKey: player.sessionKey });
     broadcastState(room);
   });
 
@@ -462,37 +470,35 @@ io.on('connection', (socket) => {
       existing.connected = true;
       attachSocketToRoom(socket, room, existing.id);
       if (room.hostId === existing.id) cancelHostMigration(room);
-      cb && cb({ code, playerKey: existing.id, resumed: true });
+      cb && cb({ code, sessionKey: existing.sessionKey, resumed: true });
       // Mid-phase sync: send full current phase state directly to the reconnecting socket
       io.to(socket.id).emit('syncGameState', publicState(room, existing.id));
       broadcastState(room);
       return;
     }
     if (room.phase !== 'lobby') return cb && cb({ error: 'اللعبة بدأت بالفعل' });
-    const playerKey = genPlayerKey();
-    room.players[playerKey] = {
-      id: playerKey, name, colorId: null, alive: true, score: 0,
-      socketId: socket.id, connected: true,
-    };
-    room.order.push(playerKey);
-    attachSocketToRoom(socket, room, playerKey);
-    cb && cb({ code, playerKey });
+    const player = newPlayer(name, socket.id);
+    room.players[player.id] = player;
+    room.order.push(player.id);
+    attachSocketToRoom(socket, room, player.id);
+    cb && cb({ code, sessionKey: player.sessionKey });
     broadcastState(room);
   });
 
-  socket.on('reconnectPlayer', ({ code, playerKey }, cb) => {
+  socket.on('reconnectPlayer', ({ code, sessionKey }, cb) => {
     code = (code || '').toUpperCase().trim();
     const room = rooms[code];
     if (!room) return cb && cb({ error: 'الغرفة غير موجودة' });
-    const p = room.players[playerKey];
+    // Look the seat up by the secret key, never by the public id.
+    const p = Object.values(room.players).find(x => x.sessionKey === sessionKey);
     if (!p) return cb && cb({ error: 'الجلسة منتهية' });
     p.socketId = socket.id;
     p.connected = true;
-    attachSocketToRoom(socket, room, playerKey);
-    if (room.hostId === playerKey) cancelHostMigration(room);
-    cb && cb({ code, playerKey, resumed: true });
+    attachSocketToRoom(socket, room, p.id);
+    if (room.hostId === p.id) cancelHostMigration(room);
+    cb && cb({ code, sessionKey, resumed: true });
     // Mid-phase sync: deliver the active phase, timer, and role-specific data immediately
-    io.to(socket.id).emit('syncGameState', publicState(room, playerKey));
+    io.to(socket.id).emit('syncGameState', publicState(room, p.id));
     broadcastState(room);
   });
 
