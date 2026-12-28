@@ -317,8 +317,9 @@ function startShowdown(room) {
   room.phase = 'showdown';
   room.goldCards = generateGoldCards();
   room.showdownChoices = {};
-  broadcastState(room);
+  // Set the timer first so the broadcast state includes the correct end time.
   setPhaseTimer(room, room.settings.showdownSec, () => resolveShowdown(room));
+  broadcastState(room);
 }
 
 // Returns per-card assignment array of length 4: each entry is 'a' | 'b' | 'discard'.
